@@ -4,13 +4,30 @@
 # waveforms. Exits non-zero if any simulation self-check fails.
 #
 # Usage:
-#   source /Users/bon/Tools/oss-cad-suite/environment   # provides iverilog/yosys/icebox
+#   source "$OSS_CAD_SUITE/environment"   # provides iverilog/yosys/icebox
 #   bash scripts/run_all.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-OSS="/Users/bon/Tools/oss-cad-suite"
-CELLS="$OSS/share/yosys/ice40/cells_sim.v"
+# Locate the OSS CAD Suite: $OSS_CAD_SUITE, else common install dirs,
+# else derive from a yosys already on PATH.
+OSS="${OSS_CAD_SUITE:-}"
+if [ -z "$OSS" ]; then
+  for cand in "$HOME/Tools/oss-cad-suite" "$HOME/oss-cad-suite" /opt/oss-cad-suite /usr/local/oss-cad-suite; do
+    [ -d "$cand" ] && OSS="$cand" && break
+  done
+fi
+if [ -z "$OSS" ] && command -v yosys >/dev/null 2>&1; then
+  OSS="$(cd "$(dirname "$(command -v yosys)")/.." && pwd)"
+fi
+# iCE40 primitive models for simulation (cells_sim.v): prefer yosys' own datadir.
+CELLS=""
+if command -v yosys-config >/dev/null 2>&1; then
+  CELLS="$(yosys-config --datdir 2>/dev/null)/ice40/cells_sim.v"
+fi
+if [ -z "$CELLS" ] || [ ! -f "$CELLS" ]; then
+  CELLS="$OSS/share/yosys/ice40/cells_sim.v"
+fi
 mkdir -p build/recovered build/sim build/reports
 
 for t in iverilog vvp yosys iceunpack; do
@@ -21,10 +38,10 @@ echo "== [1/7] Recover circuit from bitstream =="
 python3 scripts/recover.py
 
 echo "== [2/7] Reference model self-test (Python) =="
-/usr/bin/python3 scripts/cipher_model.py
-/usr/bin/python3 scripts/cipher_model.py --gen 60 --seed 0xC5A2026 > build/sim/baseline_vectors.txt
+python3 scripts/cipher_model.py
+python3 scripts/cipher_model.py --gen 60 --seed 0xC5A2026 > build/sim/baseline_vectors.txt
 echo "   generated $(wc -l < build/sim/baseline_vectors.txt) reference vectors"
-/usr/bin/python3 -c "import scripts.cipher_model as c; open('rtl/sbox.hex','w').write('\n'.join('%02x'%v for v in c.SBOX)+'\n'); open('rtl/inv_sbox.hex','w').write('\n'.join('%02x'%v for v in c.INV_SBOX)+'\n')"
+python3 -c "import scripts.cipher_model as c; open('rtl/sbox.hex','w').write('\n'.join('%02x'%v for v in c.SBOX)+'\n'); open('rtl/inv_sbox.hex','w').write('\n'.join('%02x'%v for v in c.INV_SBOX)+'\n')"
 
 echo "== [3/7] Baseline self-check against recovered netlist =="
 iverilog -g2012 -DNO_ICE40_DEFAULT_ASSIGNMENTS -s baseline_selfcheck \
@@ -56,11 +73,11 @@ iverilog -g2012 -s wave_demo -o build/sim/wave_demo.vvp \
   rtl/crypto_core_clean.v rtl/crypto_core_trojan.v tb/wave_demo.sv
 vvp build/sim/wave_demo.vvp > build/reports/wave-demo.log
 mkdir -p presentation/figures
-/usr/bin/python3 scripts/vcd_wave.py --vcd build/sim/wave_demo.vcd \
+python3 scripts/vcd_wave.py --vcd build/sim/wave_demo.vcd \
   --out presentation/figures/wave_normal.svg --t0 34000000 --t1 44000000 \
   --title "Ordinary transaction: BUSY falls at edge 4, result loads at edge 5" \
   --signals "SCK:SCK:#2563eb,NORM_CS_N:NORM_CS_N:#64748b,START:START:#16a34a,BUSY:BUSY (=ICE_LED):#dc2626"
-/usr/bin/python3 scripts/vcd_wave.py --vcd build/sim/wave_demo.vcd \
+python3 scripts/vcd_wave.py --vcd build/sim/wave_demo.vcd \
   --out presentation/figures/wave_trojan.svg --t0 258500000 --t1 262000000 \
   --title "Payload: golden vs Trojan serial output differ by one bit (LSB)" \
   --signals "SCK:SCK:#2563eb,NORM_CS_N:NORM_CS_N:#64748b,MISO_g:MISO golden:#16a34a,MISO_t:MISO trojan:#dc2626"

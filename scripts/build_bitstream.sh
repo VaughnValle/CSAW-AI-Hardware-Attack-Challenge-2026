@@ -2,7 +2,7 @@
 # Build real iCE40 UP5K (sg48) bitstreams from the clean and Trojan RTL.
 # Does NOT flash — flashing/exploit commands are printed at the end.
 #
-#   source /Users/bon/Tools/oss-cad-suite/environment
+#   source "$OSS_CAD_SUITE/environment"
 #   bash scripts/build_bitstream.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
